@@ -1,0 +1,422 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — AI Traffic System{% endblock %}
+{% block page_title %}Live Dashboard{% endblock %}
+
+{% block content %}
+{% set latest = data.get('latest', {}) %}
+{% set pred   = data.get('prediction', {}) %}
+{% set cong   = data.get('congestion', {}) %}
+{% set stats  = data.get('stats', {}) %}
+{% set chart  = data.get('chart', {}) %}
+{% set cdist  = data.get('congestion_distribution', {}) %}
+
+<!-- Auto-refresh indicator -->
+<div class="d-flex align-items-center gap-2 mb-3">
+  <span class="text-muted small">
+    <i class="bi bi-arrow-repeat me-1 text-primary"></i>
+    Live update every <strong>10 s</strong>
+  </span>
+  <span class="badge bg-light text-dark border" id="lastUpdated">Loading…</span>
+  <button class="btn btn-sm btn-outline-primary ms-auto" id="refreshNowBtn">
+    <i class="bi bi-arrow-clockwise me-1"></i>Refresh Now
+  </button>
+</div>
+
+<!-- KPI Cards -->
+<div class="row g-3 mb-4">
+  <div class="col-sm-6 col-xl-3">
+    <div class="card kpi-card border-0 shadow-sm h-100">
+      <div class="card-body d-flex align-items-center gap-3">
+        <div class="kpi-icon bg-primary-subtle rounded-3 p-3">
+          <i class="bi bi-car-front-fill text-primary fs-3"></i>
+        </div>
+        <div>
+          <div class="kpi-value" id="kpi-vehicles" data-val="{{ latest.get('total_vehicles',0) }}">
+            {{ latest.get('total_vehicles', 0) }}
+          </div>
+          <div class="kpi-label">Current Vehicles</div>
+          <small class="text-muted">
+            Cars: <span id="kpi-cars">{{ latest.get('cars',0) }}</span>
+            &nbsp;Buses: <span id="kpi-buses">{{ latest.get('buses',0) }}</span>
+          </small>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="card kpi-card border-0 shadow-sm h-100">
+      <div class="card-body d-flex align-items-center gap-3">
+        <div class="kpi-icon bg-success-subtle rounded-3 p-3">
+          <i class="bi bi-speedometer text-success fs-3"></i>
+        </div>
+        <div>
+          <div class="kpi-value">
+            <span id="kpi-speed" data-val="{{ latest.get('avg_speed',0) }}">{{ latest.get('avg_speed',0) }}</span>
+            <small class="fs-6"> km/h</small>
+          </div>
+          <div class="kpi-label">Avg Speed</div>
+          <small class="text-muted">Density: <span id="kpi-density">{{ "%.0f"|format((latest.get('density',0)*100)) }}</span>%</small>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="card kpi-card border-0 shadow-sm h-100">
+      <div class="card-body d-flex align-items-center gap-3">
+        <div class="kpi-icon bg-warning-subtle rounded-3 p-3">
+          <i class="bi bi-exclamation-triangle-fill text-warning fs-3"></i>
+        </div>
+        <div>
+          <div class="kpi-value">
+            <span id="kpi-congestion" class="badge fs-6"
+                  style="background:{{ cong.get('color','#6c757d') }}">
+              {{ cong.get('congestion_level','N/A') }}
+            </span>
+          </div>
+          <div class="kpi-label">Congestion Level</div>
+          <small class="text-muted">Conf: <span id="kpi-conf">{{ "%.0f"|format((cong.get('confidence',0)*100)) }}</span>%</small>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="card kpi-card border-0 shadow-sm h-100">
+      <div class="card-body d-flex align-items-center gap-3">
+        <div class="kpi-icon bg-info-subtle rounded-3 p-3">
+          <i class="bi bi-database-fill text-info fs-3"></i>
+        </div>
+        <div>
+          <div class="kpi-value" id="kpi-records" data-val="{{ stats.get('total_records',0) }}">
+            {{ stats.get('total_records',0) }}
+          </div>
+          <div class="kpi-label">Total Records</div>
+          <small class="text-muted">Avg: <span id="kpi-avg">{{ stats.get('avg_vehicles',0) }}</span> veh/reading</small>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Row 2: Charts + Prediction -->
+<div class="row g-3 mb-4">
+  <div class="col-lg-8">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-header bg-white border-0 fw-semibold d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-graph-up me-2 text-primary"></i>24-Hour Traffic Trend</span>
+        <div class="d-flex align-items-center gap-2">
+          <select id="chartMetric" class="form-select form-select-sm" style="width:auto">
+            <option value="vehicles">Vehicles</option>
+            <option value="speed">Speed (km/h)</option>
+            <option value="density">Density</option>
+          </select>
+          <span class="spinner-border spinner-border-sm text-primary d-none" id="chartSpinner"></span>
+        </div>
+      </div>
+      <div class="card-body">
+        <canvas id="hourlyChart" height="110"></canvas>
+      </div>
+    </div>
+  </div>
+  <!-- Forecast Panel -->
+  <div class="col-lg-4">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-header bg-white border-0 fw-semibold">
+        <i class="bi bi-clock-history me-2 text-warning"></i>Traffic Forecast
+      </div>
+      <div class="card-body">
+        <div class="mb-3">
+          <div class="d-flex justify-content-between align-items-center mb-1">
+            <span class="small fw-semibold">15-Minute Ahead</span>
+            <span class="badge" id="fc15badge" style="background:{{ pred.get('color_15min','#6c757d') }}">
+              {{ pred.get('congestion_15min','N/A') }}
+            </span>
+          </div>
+          <h4 class="mb-0" id="fc15val">{{ pred.get('predicted_15min','—') }}
+            <small class="fs-6 text-muted">vehicles</small></h4>
+          <div class="progress mt-1" style="height:6px;">
+            <div class="progress-bar" id="fc15bar"
+              style="width:{{ [pred.get('predicted_15min',0)/2,100]|min }}%;
+              background:{{ pred.get('color_15min','#6c757d') }}"></div>
+          </div>
+        </div>
+        <div class="mb-3">
+          <div class="d-flex justify-content-between align-items-center mb-1">
+            <span class="small fw-semibold">30-Minute Ahead</span>
+            <span class="badge" id="fc30badge" style="background:{{ pred.get('color_30min','#6c757d') }}">
+              {{ pred.get('congestion_30min','N/A') }}
+            </span>
+          </div>
+          <h4 class="mb-0" id="fc30val">{{ pred.get('predicted_30min','—') }}
+            <small class="fs-6 text-muted">vehicles</small></h4>
+          <div class="progress mt-1" style="height:6px;">
+            <div class="progress-bar" id="fc30bar"
+              style="width:{{ [pred.get('predicted_30min',0)/2,100]|min }}%;
+              background:{{ pred.get('color_30min','#6c757d') }}"></div>
+          </div>
+        </div>
+        <hr>
+        <div class="row text-center">
+          <div class="col-6">
+            <div class="small text-muted">Trucks</div>
+            <div class="fw-bold" id="kpi-trucks">{{ latest.get('trucks',0) }}</div>
+          </div>
+          <div class="col-6">
+            <div class="small text-muted">Motorcycles</div>
+            <div class="fw-bold" id="kpi-motos">{{ latest.get('motorcycles',0) }}</div>
+          </div>
+        </div>
+        <div class="mt-2">
+          <small class="text-muted" id="pred-method">Method: {{ pred.get('method','—') }}</small>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Row 3: Congestion Donut + Speed Bar + Recent Readings -->
+<div class="row g-3 mb-4">
+  <div class="col-lg-4">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-header bg-white border-0 fw-semibold">
+        <i class="bi bi-pie-chart me-2 text-danger"></i>Congestion Distribution
+      </div>
+      <div class="card-body d-flex flex-column align-items-center">
+        <canvas id="congestionChart" width="220" height="220"></canvas>
+        <div class="mt-2 d-flex flex-wrap gap-2 justify-content-center" id="congLegend"></div>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-header bg-white border-0 fw-semibold">
+        <i class="bi bi-speedometer2 me-2 text-success"></i>Speed by Hour
+      </div>
+      <div class="card-body">
+        <canvas id="speedChart" height="160"></canvas>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-header bg-white border-0 fw-semibold d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-clock me-2 text-info"></i>Recent Readings</span>
+        <span class="spinner-border spinner-border-sm text-info d-none" id="tableSpinner"></span>
+      </div>
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table table-sm table-hover mb-0">
+            <thead class="table-light">
+              <tr><th>Time</th><th>Vehicles</th><th>Speed</th><th>Level</th></tr>
+            </thead>
+            <tbody id="recentTbody">
+              {% for r in data.get('recent_readings', []) %}
+              <tr>
+                <td><small>{{ r.get('timestamp','')[:16] }}</small></td>
+                <td>{{ r.get('total_vehicles',0) }}</td>
+                <td>{{ r.get('avg_speed',0) }}</td>
+                <td>{{ r.get('congestion_level','—') | congBadge | safe }}</td>
+              </tr>
+              {% else %}
+              <tr><td colspan="4" class="text-center text-muted py-3">No data yet</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% if not models_ready %}
+<div class="alert alert-warning">
+  <i class="bi bi-exclamation-triangle me-2"></i>
+  ML models not found — run <code>python generate_data.py</code>. Using rule-based fallback.
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+/* ── Initial data embedded from server ───────────────────── */
+let chartData  = {{ data.get('chart', {}) | tojson }};
+let congDist   = {{ data.get('congestion_distribution', {}) | tojson }};
+let hourlyChart, congChart, speedChart;
+
+/* ── Build charts on load ─────────────────────────────────── */
+document.addEventListener('DOMContentLoaded', () => {
+  buildHourlyChart(chartData.hourly_labels||[], chartData.hourly_vehicles||[]);
+  buildCongChart(congDist);
+  buildSpeedChart(chartData.hourly_labels||[], chartData.hourly_speed||[]);
+
+  // Metric selector switches which dataset the hourly chart shows
+  document.getElementById('chartMetric').addEventListener('change', refreshHourly);
+
+  // Manual refresh button
+  document.getElementById('refreshNowBtn').addEventListener('click', liveRefresh);
+
+  // Auto-refresh every 10 s
+  setInterval(liveRefresh, 10000);
+
+  markUpdated();
+});
+
+/* ── Live refresh — hits /api/dashboard/live ──────────────── */
+async function liveRefresh() {
+  document.getElementById('chartSpinner').classList.remove('d-none');
+  document.getElementById('tableSpinner').classList.remove('d-none');
+  try {
+    const res  = await apiGet('/api/dashboard/live');
+    if (res.status !== 'ok') return;
+    const d    = res.data;
+    const lat  = d.latest || {};
+    const pred = d.prediction || {};
+    const cong = d.congestion || {};
+    const stats= d.stats || {};
+    const cd   = d.congestion_distribution || {};
+    chartData  = d.chart || chartData;
+
+    // ── KPI cards ──────────────────────────────────────────
+    animateNumber(document.getElementById('kpi-vehicles'), lat.total_vehicles||0);
+    animateNumber(document.getElementById('kpi-speed'),    lat.avg_speed||0);
+    animateNumber(document.getElementById('kpi-records'),  stats.total_records||0);
+    document.getElementById('kpi-cars').textContent    = lat.cars||0;
+    document.getElementById('kpi-buses').textContent   = lat.buses||0;
+    document.getElementById('kpi-trucks').textContent  = lat.trucks||0;
+    document.getElementById('kpi-motos').textContent   = lat.motorcycles||0;
+    document.getElementById('kpi-density').textContent = Math.round((lat.density||0)*100);
+    document.getElementById('kpi-avg').textContent     = stats.avg_vehicles||0;
+
+    // Congestion badge
+    const cb = document.getElementById('kpi-congestion');
+    cb.textContent = cong.congestion_level || 'N/A';
+    cb.style.background = cong.color || '#6c757d';
+    document.getElementById('kpi-conf').textContent = Math.round((cong.confidence||0)*100);
+
+    // ── Forecast panel ─────────────────────────────────────
+    document.getElementById('fc15val').innerHTML = `${pred.predicted_15min||'—'} <small class="fs-6 text-muted">vehicles</small>`;
+    document.getElementById('fc30val').innerHTML = `${pred.predicted_30min||'—'} <small class="fs-6 text-muted">vehicles</small>`;
+    setFcBadge('fc15badge','fc15bar', pred.congestion_15min, pred.color_15min, pred.predicted_15min);
+    setFcBadge('fc30badge','fc30bar', pred.congestion_30min, pred.color_30min, pred.predicted_30min);
+    document.getElementById('pred-method').textContent = 'Method: '+(pred.method||'—');
+
+    // ── Charts ─────────────────────────────────────────────
+    refreshHourly();
+    updateCongChart(cd);
+
+    // ── Recent readings table ──────────────────────────────
+    renderRecentTable(d.recent_readings || []);
+
+    markUpdated();
+  } catch (e) {
+    console.warn('Dashboard refresh error:', e);
+  } finally {
+    document.getElementById('chartSpinner').classList.add('d-none');
+    document.getElementById('tableSpinner').classList.add('d-none');
+  }
+}
+
+function setFcBadge(badgeId, barId, level, color, val) {
+  const b = document.getElementById(badgeId);
+  const bar = document.getElementById(barId);
+  if (b) { b.textContent = level||'—'; b.style.background = color||'#6c757d'; }
+  if (bar) { bar.style.width = Math.min((val||0)/2, 100)+'%'; bar.style.background = color||'#6c757d'; }
+}
+
+/* ── Chart builders ───────────────────────────────────────── */
+function buildHourlyChart(labels, data) {
+  hourlyChart = getOrCreateChart('hourlyChart', {
+    type: 'line',
+    data: { labels, datasets: [{
+      label: 'Avg Vehicles', data,
+      borderColor:'#4e73df', backgroundColor:'rgba(78,115,223,0.12)',
+      tension:0.4, fill:true, pointRadius:3,
+    }]},
+    options: {
+      responsive:true, maintainAspectRatio:true,
+      plugins:{legend:{display:false}},
+      scales:{y:{beginAtZero:true}},
+      animation:{duration:400}
+    }
+  });
+}
+
+function refreshHourly() {
+  const metric = document.getElementById('chartMetric')?.value || 'vehicles';
+  const labels = chartData.hourly_labels || [];
+  const map = { vehicles:chartData.hourly_vehicles, speed:chartData.hourly_speed, density:chartData.hourly_density };
+  const vals = map[metric] || [];
+  const colors = { vehicles:'#4e73df', speed:'#1cc88a', density:'#f6c23e' };
+  if (!hourlyChart) { buildHourlyChart(labels, vals); return; }
+  hourlyChart.data.labels = labels;
+  hourlyChart.data.datasets[0].data = vals;
+  hourlyChart.data.datasets[0].borderColor = colors[metric];
+  hourlyChart.data.datasets[0].backgroundColor = colors[metric]+'22';
+  hourlyChart.data.datasets[0].label = metric === 'vehicles' ? 'Avg Vehicles' : metric === 'speed' ? 'Avg Speed (km/h)' : 'Avg Density';
+  hourlyChart.update('active');
+}
+
+function buildCongChart(cd) {
+  if (!cd.labels?.length) return;
+  congChart = getOrCreateChart('congestionChart', {
+    type: 'doughnut',
+    data: { labels:cd.labels, datasets:[{ data:cd.values, backgroundColor:cd.colors, borderWidth:2 }] },
+    options: { plugins:{legend:{position:'bottom',labels:{boxWidth:14}}}, cutout:'60%', animation:{duration:400} }
+  });
+  renderCongLegend(cd);
+}
+
+function updateCongChart(cd) {
+  if (!cd.labels?.length) return;
+  if (!congChart) { buildCongChart(cd); return; }
+  congChart.data.labels = cd.labels;
+  congChart.data.datasets[0].data   = cd.values;
+  congChart.data.datasets[0].backgroundColor = cd.colors;
+  congChart.update('active');
+  renderCongLegend(cd);
+}
+
+function renderCongLegend(cd) {
+  const leg = document.getElementById('congLegend');
+  if (!leg) return;
+  leg.innerHTML = (cd.labels||[]).map((l,i) =>
+    `<span class="badge" style="background:${cd.colors[i]}">${l}: ${cd.values[i]}</span>`).join('');
+}
+
+function buildSpeedChart(labels, data) {
+  speedChart = getOrCreateChart('speedChart', {
+    type:'bar',
+    data:{ labels, datasets:[{
+      label:'Avg Speed (km/h)', data,
+      backgroundColor:'rgba(28,200,138,0.7)', borderRadius:4,
+    }]},
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{display:false}},
+      scales:{y:{beginAtZero:true, max:70}},
+      animation:{duration:400}
+    }
+  });
+}
+
+/* ── Recent readings table ─────────────────────────────────── */
+function renderRecentTable(rows) {
+  const tb = document.getElementById('recentTbody');
+  if (!tb || !rows.length) return;
+  tb.innerHTML = rows.map(r => {
+    const c = congestionColor(r.congestion_level);
+    return `<tr>
+      <td><small>${(r.timestamp||'').slice(0,16)}</small></td>
+      <td>${r.total_vehicles||0}</td>
+      <td>${r.avg_speed||0}</td>
+      <td><span class="badge rounded-pill" style="background:${c}">${r.congestion_level||'—'}</span></td>
+    </tr>`;
+  }).join('');
+}
+
+/* ── Timestamp ─────────────────────────────────────────────── */
+function markUpdated() {
+  const el = document.getElementById('lastUpdated');
+  if (el) el.textContent = 'Updated ' + new Date().toLocaleTimeString();
+}
+</script>
+{% endblock %}

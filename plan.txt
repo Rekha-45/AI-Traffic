@@ -1,0 +1,43 @@
+Build a complete, functional final-year mini project called "AI-Powered Urban Traffic Management and Mobility Optimization System". Do not create only a UI mockup.
+
+Goal: Analyze traffic, detect/count vehicles, predict congestion, and recommend optimized traffic-signal timings.
+
+Tech stack:
+- Python + Flask backend
+- HTML/CSS/JavaScript + Bootstrap/Chart.js frontend
+- SQLite database
+- Pandas, NumPy, scikit-learn
+- OpenCV + pretrained Ultralytics YOLO for vehicle detection
+- Random Forest for congestion classification and traffic prediction
+
+Core workflow:
+Traffic video/dataset → YOLO vehicle detection → vehicle counting → traffic density/speed calculation → ML congestion prediction (Low/Moderate/High/Severe) → next-15/30-minute traffic prediction → signal-time optimization → dashboard.
+
+Implement these modules:
+1. Dashboard showing total vehicles, cars/buses/trucks/motorcycles, speed, density, congestion, prediction and charts.
+2. Video upload and YOLO vehicle detection/counting with processed-video output.
+3. Traffic prediction using a trained Random Forest model.
+4. Congestion classification with accuracy, precision, recall, F1 and confusion matrix.
+5. Signal optimization for North/South/East/West using traffic demand, with 15–90 sec green-time limits.
+6. Four-way intersection signal simulation.
+7. Traffic history stored in SQLite.
+8. Demo mode with Low, Moderate, High, Severe and Peak-Hour traffic scenarios.
+9. Reports/charts and CSV export.
+10. REST APIs for traffic, prediction, video analysis and optimization.
+
+Create a clean modular structure, not one huge Python file. Include sample/synthetic traffic data and a script to generate/train models so the project works without external datasets. Clearly label synthetic/demo data. Save trained models locally.
+
+Important: This is a student prototype. It must recommend/simulate traffic signals, NOT control real-world traffic infrastructure. Do not fabricate real-world results.
+
+Make the UI professional, responsive and suitable for a final-year project demonstration.
+
+Include README.md with installation, setup, model training, running instructions, architecture, algorithms, limitations and future scope.
+
+Build and test the complete application, fix errors, and ensure it runs locally with:
+python app.py
+
+
+Run and test the complete project end-to-end. 
+Fix all errors, broken imports, API issues, database issues, frontend/backend integration problems, ML model issues, and YOLO/video-processing issues.
+Ensure the dashboard, demo mode, prediction, vehicle detection, signal optimization, charts and SQLite database all work. 
+Do not remove existing features.

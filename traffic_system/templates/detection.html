@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% block title %}Vehicle Detection — AI Traffic System{% endblock %}
+{% block page_title %}YOLO Vehicle Detection{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+  <!-- Upload Panel -->
+  <div class="col-lg-5">
+    <div class="card border-0 shadow-sm">
+      <div class="card-header bg-white border-0 fw-semibold">
+        <i class="bi bi-upload me-2 text-primary"></i>Upload Video / Image
+      </div>
+      <div class="card-body">
+        <div id="dropZone" class="drop-zone border-2 border-dashed rounded-3 p-4 text-center mb-3">
+          <i class="bi bi-camera-video fs-1 text-muted"></i>
+          <p class="mt-2 mb-1 fw-semibold">Drag &amp; drop or click to select</p>
+          <small class="text-muted">MP4, AVI, MOV, MKV, JPG, PNG (max 200 MB)</small>
+          <input type="file" id="videoInput" class="d-none" accept="video/*,image/*"/>
+        </div>
+        <div id="fileInfo" class="alert alert-info d-none py-2">
+          <i class="bi bi-file-earmark-play me-2"></i><span id="fileName"></span>
+        </div>
+        <button id="uploadBtn" class="btn btn-primary w-100" disabled>
+          <i class="bi bi-play-fill me-2"></i>Analyse Video
+        </button>
+        <hr>
+        <div class="fw-semibold mb-2 small">Or use Demo Mode:</div>
+        <div class="d-flex gap-2 flex-wrap">
+          {% for s in ['low','moderate','high','severe','peak'] %}
+          <button class="btn btn-sm btn-outline-secondary demo-detect-btn" data-scenario="{{ s }}">
+            {{ s.title() }}
+          </button>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <!-- Detection Results -->
+    <div class="card border-0 shadow-sm mt-3" id="resultsCard" style="display:none">
+      <div class="card-header bg-white border-0 fw-semibold d-flex align-items-center gap-2">
+        <i class="bi bi-list-check text-success"></i>Detection Results
+        <span class="badge ms-1" id="congBadge" style="background:#6c757d">—</span>
+      </div>
+      <div class="card-body">
+        <!-- Vehicle count grid -->
+        <div class="row g-2 text-center mb-3">
+          <div class="col-6 col-md-3"><div class="stat-mini"><div class="stat-val" id="res-total">0</div><div class="stat-lbl">Total</div></div></div>
+          <div class="col-6 col-md-3"><div class="stat-mini"><div class="stat-val text-primary" id="res-cars">0</div><div class="stat-lbl">Cars</div></div></div>
+          <div class="col-6 col-md-3"><div class="stat-mini"><div class="stat-val text-warning" id="res-buses">0</div><div class="stat-lbl">Buses</div></div></div>
+          <div class="col-6 col-md-3"><div class="stat-mini"><div class="stat-val text-danger" id="res-trucks">0</div><div class="stat-lbl">Trucks</div></div></div>
+        </div>
+        <div class="row g-2 mb-2">
+          <div class="col-6">
+            <div class="bg-light rounded p-2 text-center">
+              <div class="fw-bold" id="res-speed">—</div>
+              <small class="text-muted">Avg Speed (km/h)</small>
+              <div class="progress mt-1" style="height:4px;"><div class="progress-bar bg-success" id="speedBar" style="width:0%"></div></div>
+            </div>
+          </div>
+          <div class="col-6">
+            <div class="bg-light rounded p-2 text-center">
+              <div class="fw-bold" id="res-density">—</div>
+              <small class="text-muted">Road Density</small>
+            </div>
+          </div>
+        </div>
+        <div class="row g-2 mb-3">
+          <div class="col-6">
+            <div class="bg-light rounded p-2 text-center">
+              <div class="fw-bold text-purple" id="res-motos">0</div>
+              <small class="text-muted">Motorcycles</small>
+            </div>
+          </div>
+          <div class="col-6">
+            <div class="bg-light rounded p-2 text-center">
+              <small class="text-muted">ML Confidence</small>
+              <div class="progress mt-1" style="height:10px;">
+                <div class="progress-bar bg-primary" id="confBar" style="width:0%"></div>
+              </div>
+              <small id="confLabel">—</small>
+            </div>
+          </div>
+        </div>
+        <small class="text-muted d-block" id="res-method">Method: —</small>
+        <div id="processedVideoWrap" class="mt-2 d-none">
+          <a id="processedVideoLink" class="btn btn-sm btn-outline-success w-100" target="_blank">
+            <i class="bi bi-download me-1"></i>Download Processed Video
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Charts + History -->
+  <div class="col-lg-7">
+    <div class="card border-0 shadow-sm mb-3">
+      <div class="card-header bg-white border-0 fw-semibold">
+        <i class="bi bi-bar-chart me-2 text-warning"></i>Frame-by-Frame Vehicle Count
+      </div>
+      <div class="card-body">
+        <canvas id="frameChart" height="130"></canvas>
+        <p id="noFrameData" class="text-center text-muted mt-3 mb-0">Upload a video to see frame data</p>
+      </div>
+    </div>
+
+    <div class="card border-0 shadow-sm mb-3">
+      <div class="card-header bg-white border-0 fw-semibold">
+        <i class="bi bi-pie-chart me-2 text-info"></i>Vehicle Composition
+      </div>
+      <div class="card-body d-flex align-items-center justify-content-center" style="min-height:180px">
+        <canvas id="compChart" width="200" height="200"></canvas>
+        <p id="noCompData" class="text-muted ms-4">No data yet</p>
+      </div>
+    </div>
+
+    <!-- History table — dynamically refreshed -->
+    <div class="card border-0 shadow-sm">
+      <div class="card-header bg-white border-0 fw-semibold d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-clock-history me-2 text-secondary"></i>Analysis History</span>
+        <span class="badge bg-secondary" id="historyCount">—</span>
+      </div>
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table table-sm table-hover mb-0">
+            <thead class="table-light">
+              <tr><th>Time</th><th>File</th><th>Total</th><th>Speed</th><th>Level</th><th>Method</th></tr>
+            </thead>
+            <tbody id="videoHistoryTbody">
+              <tr><td colspan="6" class="text-center text-muted py-3">Loading…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Loading Overlay -->
+<div id="loadingOverlay" class="loading-overlay d-none">
+  <div class="text-center text-white">
+    <div class="spinner-border mb-3" style="width:3rem;height:3rem;"></div>
+    <h5>Analysing…</h5>
+    <p class="text-white-50">YOLO vehicle detection in progress</p>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/detection.js') }}"></script>
+{% endblock %}

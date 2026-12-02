@@ -1,0 +1,7 @@
+flask==3.0.3
+werkzeug==3.0.3
+numpy==1.26.4
+pandas==2.2.2
+scikit-learn==1.5.1
+opencv-python-headless==4.10.0.84
+ultralytics==8.2.82
